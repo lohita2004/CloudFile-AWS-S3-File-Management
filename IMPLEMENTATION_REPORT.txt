@@ -1,0 +1,121 @@
+================================================================================
+IMPLEMENTATION REPORT
+AWS S3 Integration with React.js and Node.js - File Upload and Display System
+================================================================================
+
+1. PROJECT OVERVIEW
+--------------------------------------------------------------------------------
+CloudFile is a full-stack cloud file management web application built using
+React.js (Vite) for the frontend, Node.js with Express.js for the backend, and
+Amazon S3 for secure cloud object storage. Users can select or drag-and-drop
+files to upload to an S3 bucket, view a dynamically retrieved list of stored
+files (showing filename, file type, and file size), and preview or download any
+uploaded file directly via secure pre-signed URLs.
+
+2. ARCHITECTURE & TECHNOLOGY STACK
+--------------------------------------------------------------------------------
+Frontend:
+  - React 19 (Vite 8)
+  - Fetch API with FormData for multipart file uploads
+  - Responsive CSS layout (vite-project/src/App.css)
+
+Backend:
+  - Node.js + Express.js 5 (backend/server.js)
+  - Multer (memoryStorage, 10 MB max file size) for handling multipart uploads
+  - AWS SDK for JavaScript v3:
+      * @aws-sdk/client-s3 (S3Client, PutObjectCommand, ListObjectsV2Command,
+        HeadObjectCommand, GetObjectCommand)
+      * @aws-sdk/s3-request-presigner (getSignedUrl)
+  - dotenv & cors for environment configuration and cross-origin support
+
+Cloud Storage:
+  - Amazon S3 bucket configured via environment variables in backend/.env
+
+3. IMPLEMENTED FEATURES & WORKFLOW
+--------------------------------------------------------------------------------
+A. Secure AWS Credential Management (backend/s3.js, .gitignore)
+   - AWS credentials (AWS_REGION, AWS_BUCKET_NAME, AWS_ACCESS_KEY_ID,
+     AWS_SECRET_ACCESS_KEY) are loaded strictly on the backend from
+     backend/.env using path-resolved dotenv configuration.
+   - A startup/request guard (getMissingAwsEnvVars / requireAwsConfig) checks
+     that all required AWS environment variables are present before executing S3
+     operations.
+   - Both root .gitignore and backend/.gitignore exclude .env files so
+     credentials are never committed to version control or exposed to the
+     React client.
+   - Example templates (backend/.env.example and vite-project/.env.example) are
+     provided for safe setup.
+
+B. File Upload API (POST /api/upload)
+   - Accepts a single file under the "file" field using Multer memoryStorage.
+   - Enforces a 10 MB limit and handles MulterError (LIMIT_FILE_SIZE -> HTTP 413)
+     and missing-file requests (HTTP 400) with structured JSON responses.
+   - Sanitizes the filename (path.basename), prepends a random UUID to prevent
+     key collisions in S3, and stores the URI-encoded original filename in S3
+     object metadata (Metadata.originalname) along with ContentType.
+
+C. File Retrieval & Dynamic Display (GET /api/files)
+   - Lists objects in the S3 bucket using ListObjectsV2Command, filters out
+     folder markers, and sorts entries newest-first by LastModified.
+   - Retrieves ContentType and Metadata.originalname for each object via
+     HeadObjectCommand (with graceful fallback to key-derived names if metadata
+     lookup fails).
+   - Returns an array of file objects containing key, name, type, size, and
+     lastModified.
+   - The React frontend fetches /api/files on initial mount, after every upload,
+     and on manual Refresh button click, rendering filename, MIME type, and
+     human-readable file size (B / KB / MB).
+
+D. File Preview & Download (GET /api/files/:key/preview and /download)
+   - Verifies object existence with HeadObjectCommand (returning HTTP 404 JSON
+     if the object is missing).
+   - Generates a short-lived (60-second) pre-signed S3 URL using getSignedUrl
+     with GetObjectCommand.
+   - Sets ResponseContentType to the object's stored ContentType and
+     ResponseContentDisposition to "inline" for preview or "attachment" for
+     download (including UTF-8 RFC 5987 filename encoding), then redirects the
+     browser cleanly to S3.
+
+E. Frontend User Interface (vite-project/src/App.jsx)
+   - Supports both click-to-browse and drag-and-drop file selection.
+   - Validates the 10 MB file size limit client-side before upload.
+   - Displays upload progress state, success banners, error messages parsed
+     from backend responses, empty-state messaging, and Preview/Download action
+     buttons per file.
+
+4. ERROR HANDLING
+--------------------------------------------------------------------------------
+- Missing AWS environment variables return HTTP 500 with a descriptive list of
+  missing variable names (without leaking credential values).
+- Missing upload file returns HTTP 400; oversized files (>10 MB) return
+  HTTP 413 on the backend and an immediate validation error on the frontend.
+- Missing S3 keys on preview/download return HTTP 404.
+- Unmatched API routes and unexpected exceptions return structured JSON errors
+  rather than crashing the Express server.
+
+5. VERIFICATION & TESTING PERFORMED
+--------------------------------------------------------------------------------
+- Frontend Lint (ESLint): Passed with 0 errors and 0 warnings.
+- Frontend Production Build (Vite): Succeeded (dist/ bundle generated).
+- Backend Syntax Check: Passed for backend/s3.js and backend/server.js.
+- Mocked Backend Endpoint Tests: Verified GET /api/health (200), empty
+  POST /api/upload (400), valid POST /api/upload (201), GET /api/files (200),
+  GET /api/files/:key/preview (302 with inline disposition & signature),
+  GET /api/files/:key/download (302 with attachment disposition & signature),
+  missing file preview (404), and unknown route (404).
+- Live Amazon S3 Round-Trip Test: Verified live upload (201), S3 listing (200),
+  pre-signed preview (200 inline), pre-signed download (200 attachment), and
+  cleanup deletion against the configured S3 bucket.
+
+6. HOW TO RUN
+--------------------------------------------------------------------------------
+1. Backend:
+   cd backend
+   npm install
+   npm start
+
+2. Frontend:
+   cd vite-project
+   npm install
+   npm run dev
+================================================================================

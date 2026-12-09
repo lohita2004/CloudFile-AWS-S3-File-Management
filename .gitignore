@@ -1,0 +1,16 @@
+# Dependencies
+node_modules/
+
+# Environment variables (keep example templates)
+.env
+.env.*
+!.env.example
+
+# Production builds
+dist/
+vite-project/dist/
+
+# Logs and OS files
+*.log
+.DS_Store
+Thumbs.db
